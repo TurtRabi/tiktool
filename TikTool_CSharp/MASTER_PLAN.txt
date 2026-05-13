@@ -1,0 +1,76 @@
+# LO KE HOACH CHI TIET: DU AN TIKTOOL C# (ZEFOY AUTOMATION)
+# Nguoi huong dan: Gemini CLI (The thay "kho tinh")
+
+---
+
+### GIAI DOAN 1: THIET LAP CHUAN (FOUNDATION)
+
+1. Framework: .NET 8.0 (Windows Forms).
+2. Thu vien bat buoc (NuGet):
+   - Selenium.WebDriver (Phien ban moi nhat 4.x - Co san Selenium Manager).
+   - Selenium.Support.
+   - Newtonsoft.Json (De luu cau hinh neu can).
+3. Cau truc thu muc (Bat buoc phai co):
+   - /Services: Chua logic dieu khien Selenium (ZefoyService.cs).
+   - /Models: Chua cac lop du lieu.
+   - /Helpers: Chua cac ham tien ich (Chup anh, xu ly chuoi).
+   - /Forms: Chua Form1.cs va cac giao dien khac.
+
+---
+
+### GIAI DOAN 2: XAY DUNG "BO NAO" (CORE SERVICE)
+
+Lop `ZefoyService.cs` phai quan ly Driver mot cach chuyen nghiep:
+
+1. Khoi tao (InitDriver):
+   - Su dung `ChromeOptions` de an danh bot (nhu da neu).
+   - CHU Y: Khong dung `WebDriverManager`, hay de Selenium 4 tu quan ly Driver.
+2. Bat dong bo (Async/Await):
+   - Moi thao tac (Navigate, Click, SendKeys) phai nam trong cac phuong thuc `async Task`.
+3. Quan ly tai nguyen:
+   - Implement `IDisposable` de dam bao `driver.Quit()` luon duoc goi khi dong ung dung.
+
+---
+
+### GIAI DOAN 3: CHIEN THUAT XU LY CAPTCHA (CAPTCHA STRATEGY)
+
+Dung co lam kieu cat anh man hinh thu cong nua. Hay lam theo cach nay:
+
+1. Tim Element Captcha bang XPath/CssSelector.
+2. Su dung tinh nang `GetScreenshot()` cua rieng Element do.
+3. Chuyen doi Screenshot thanh `Image` de hien thi len `PictureBox`.
+4. Dung `TaskCompletionSource<string>` de "treo" luong Selenium cho den khi nguoi dung nhap xong Captcha va bam nut "Xac nhan" tren UI.
+
+---
+
+### GIAI DOAN 4: QUY TRINH TU DONG (WORKFLOW LOGIC)
+
+Vong lap `while(true)` phai thong minh:
+
+1. Check Status: Kiem tra xem da vao duoc trang chu chua.
+2. Loop:
+   - Nhap URL video -> Bam Search.
+   - Doc thong bao tu Web:
+     + Neu hien nut "Send": Bam va log "Thanh cong".
+     + Neu hien "Please wait...": Dung Regex de tach lay so giay phai cho.
+   - Thong bao thoi gian cho len UI thong qua `IProgress<string>`.
+   - `await Task.Delay(...)` theo dung thoi gian web yeu cau + 2 giay sai so.
+
+---
+
+### GIAI DOAN 5: PHONG CHONG "DIE" (RESILIENCE & UI)
+
+1. Xu ly loi (Exception Handling):
+   - Tat ca thao tac phai nam trong `try-catch (WebDriverException)`.
+   - Neu mat mang hoac Element bi thay doi, phai tu dong Reload trang.
+2. UI Threading:
+   - TUYET DOI khong dung `CheckForIllegalCrossThreadCalls = false`.
+   - Dung `Invoke` hoac `BeginInvoke` khi muon cap nhat `RichTextBox` tu thread ngam.
+3. Explicit Wait:
+   - Dung `WebDriverWait` de doi Element xuat hien. Khong duoc dung `Thread.Sleep`.
+
+---
+
+### GHI CHU CUA THAY:
+Anh phai hieu rang code chay duoc la mot chuyen, code chay "sach" va "ben" la chuyen khac. 
+Bat dau thuc hien Giai doan 1 & 2 ngay di. Toi se kiem tra tung file mot!
