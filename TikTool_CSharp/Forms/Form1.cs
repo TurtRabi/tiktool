@@ -10,23 +10,43 @@ namespace TikTool_CSharp.Forms
     {
         private ZefoyService? _zefoyService;
         private readonly Progress<string> _progress;
+        private CancellationTokenSource? _cts;
 
         public Form1()
         {
             InitializeComponent();
             _progress = new Progress<string>(UpdateLog);
-            
+
             // Đăng ký sự kiện
-            this.Load += (s, e) => {
+            this.Load += (s, e) =>
+            {
                 UpdateLog(">>> HỆ THỐNG ĐÃ SẴN SÀNG. Nhấn 'Bắt đầu' để chạy.");
                 if (cmbService.Items.Count > 0) cmbService.SelectedIndex = 0;
             };
-            btnStart.Click += async (s, e) => {
+
+            btnStart.Click += async (s, e) =>
+            {
                 UpdateLog("Đang kích hoạt nút Bắt đầu...");
                 await StartAutomationAsync();
             };
+
+            // Kích hoạt nút Dừng
+            btnStop.Click += (s, e) => StopAutomation();
+
             btnSubmitCaptcha.Click += async (s, e) => await SubmitCaptchaAsync();
-            this.FormClosing += (s, e) => _zefoyService?.Dispose();
+            this.FormClosing += (s, e) =>
+            {
+                _cts?.Cancel();
+                _zefoyService?.Dispose();
+            };
+        }
+
+        private void StopAutomation()
+        {
+            UpdateLog(">>> ĐANG DỪNG HỆ THỐNG... Vui lòng đợi hết lượt.");
+            _cts?.Cancel();
+            btnStart.Enabled = true;
+            btnStop.Enabled = false;
         }
 
         private void UpdateLog(string message)
@@ -44,11 +64,18 @@ namespace TikTool_CSharp.Forms
         private async Task StartAutomationAsync()
         {
             btnStart.Enabled = false;
+            btnStop.Enabled = true;
+
+            _cts = new CancellationTokenSource();
+
             try
             {
-                _zefoyService = new ZefoyService(_progress);
-                await _zefoyService.NavigateToHomeAsync();
-                
+                if (_zefoyService == null)
+                {
+                    _zefoyService = new ZefoyService(_progress);
+                    await _zefoyService.NavigateToHomeAsync();
+                }
+
                 var captchaImg = _zefoyService.GetCaptchaImage();
                 if (captchaImg != null)
                 {
@@ -57,7 +84,12 @@ namespace TikTool_CSharp.Forms
                 }
                 else
                 {
-                    UpdateLog("Không tìm thấy Captcha hoặc Cloudflare chặn.");
+                    UpdateLog("Không tìm thấy Captcha hoặc trang web đã vào thẳng.");
+                    // Nếu không thấy captcha, thử kiểm tra xem đã vào được chưa
+                    if (await _zefoyService.IsCaptchaSolvedAsync())
+                    {
+                        await ProceedToAutomationLoop();
+                    }
                 }
             }
             catch (Exception ex)
@@ -73,20 +105,15 @@ namespace TikTool_CSharp.Forms
 
             btnSubmitCaptcha.Enabled = false;
             await _zefoyService.SubmitCaptchaAsync(txtCaptcha.Text);
-            
+
             await Task.Delay(3000);
-            
+
             if (await _zefoyService.IsCaptchaSolvedAsync())
             {
                 UpdateLog(">>> THÀNH CÔNG! Anh đã vào được trang chính.");
                 txtCaptcha.Clear();
                 picCaptcha.Image = null;
-                
-                string selectedService = "Views";
-                cmbService.Invoke(new Action(() => selectedService = cmbService.SelectedItem?.ToString() ?? "Views"));
-
-                // BẮT ĐẦU GIAI ĐOẠN 4: VÒNG LẶP TỰ ĐỘNG
-                await RunMainAutomationLoopAsync(selectedService);
+                await ProceedToAutomationLoop();
             }
             else
             {
@@ -97,23 +124,28 @@ namespace TikTool_CSharp.Forms
             }
         }
 
-        private async Task RunMainAutomationLoopAsync(string serviceName)
+        private async Task ProceedToAutomationLoop()
+        {
+            string selectedService = "Views";
+            cmbService.Invoke(new Action(() => selectedService = cmbService.SelectedItem?.ToString() ?? "Views"));
+            await RunMainAutomationLoopAsync(selectedService, _cts?.Token ?? CancellationToken.None);
+        }
+
+        private async Task RunMainAutomationLoopAsync(string serviceName, CancellationToken ct)
         {
             if (_zefoyService == null) return;
 
             UpdateLog($">>> KHỞI ĐỘNG VÒNG LẶP TỰ ĐỘNG CHO: {serviceName}...");
-            
-            // 1. Chọn dịch vụ người dùng yêu cầu
+
             bool serviceSelected = await _zefoyService.SelectServiceAsync(serviceName);
             if (!serviceSelected)
             {
-                UpdateLog($"Lỗi: Không thể chọn dịch vụ {serviceName}. Vòng lặp dừng lại.");
-                btnStart.Enabled = true;
+                UpdateLog($"Lỗi: Không thể chọn dịch vụ {serviceName}.");
+                btnStart.Invoke(new Action(() => btnStart.Enabled = true));
                 return;
             }
 
-            // 2. Vòng lặp vĩnh cửu
-            while (true)
+            while (!ct.IsCancellationRequested)
             {
                 try
                 {
@@ -122,38 +154,46 @@ namespace TikTool_CSharp.Forms
 
                     if (string.IsNullOrEmpty(url))
                     {
-                        UpdateLog("Cảnh báo: URL video trống. Đang chờ 10 giây để anh nhập...");
-                        await Task.Delay(10000);
+                        UpdateLog("Cảnh báo: URL video trống. Đang chờ 10 giây...");
+                        await Task.Delay(10000, ct);
                         continue;
                     }
 
                     int waitSeconds = await _zefoyService.RunAutomationStepAsync(url);
-                    
+
                     if (waitSeconds > 0)
                     {
                         UpdateLog($"Đang nghỉ ngơi trong {waitSeconds} giây...");
-                        // Chia nhỏ thời gian chờ để cập nhật log cho đỡ chán
-                        for (int i = waitSeconds; i > 0; i -= 10)
+                        for (int i = waitSeconds; i > 0; i -= 5)
                         {
-                            if (i < 10) await Task.Delay(i * 1000);
-                            else {
-                                UpdateLog($"Còn {i} giây...");
-                                await Task.Delay(10000);
-                            }
+                            if (ct.IsCancellationRequested) break;
+                            if (i % 30 == 0 || i <= 10) UpdateLog($"Còn {i} giây...");
+                            await Task.Delay(Math.Min(5, i) * 1000, ct);
                         }
-                        UpdateLog("Hết thời gian chờ. Đang dậy làm việc tiếp...");
                     }
                     else
                     {
-                        await Task.Delay(5000);
+                        await Task.Delay(5000, ct);
                     }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
                 }
                 catch (Exception ex)
                 {
-                    UpdateLog($"Lỗi trong vòng lặp: {ex.Message}. Đang thử lại sau 30 giây...");
-                    await Task.Delay(30000);
+                    UpdateLog($"Lỗi vòng lặp: {ex.Message}. Đang tự động Reload sau 20s...");
+                    await Task.Delay(20000, ct);
+                    await _zefoyService.ReloadPageAsync();
+                    await _zefoyService.SelectServiceAsync(serviceName);
                 }
             }
+            UpdateLog(">>> ĐÃ DỪNG VÒNG LẶP TỰ ĐỘNG.");
+        }
+
+        private void Form1_Load(object sender, EventArgs e)
+        {
+
         }
     }
 }

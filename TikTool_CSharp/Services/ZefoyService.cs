@@ -58,8 +58,30 @@ namespace TikTool_CSharp.Services
         {
             if (_driver == null) InitDriver();
             Log("Đang truy cập Zefoy.com...");
-            _driver!.Navigate().GoToUrl(_baseUrl);
-            await Task.Delay(2000); // Đợi trang load cơ bản
+            try
+            {
+                _driver!.Navigate().GoToUrl(_baseUrl);
+            }
+            catch (Exception ex)
+            {
+                Log($"Lỗi khi điều hướng: {ex.Message}. Thử lại...");
+                _driver!.Navigate().Refresh();
+            }
+            await Task.Delay(3000); 
+        }
+
+        public async Task ReloadPageAsync()
+        {
+            Log("Đang làm mới trang (Reload)...");
+            try
+            {
+                _driver?.Navigate().Refresh();
+                await Task.Delay(3000);
+            }
+            catch (Exception ex)
+            {
+                Log($"Lỗi khi Reload: {ex.Message}");
+            }
         }
 
         public Image? GetCaptchaImage()
