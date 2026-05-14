@@ -3,6 +3,8 @@ using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using TikTool_CSharp.Services;
+using TikTool_CSharp.Models;
+using TikTool_CSharp.Helpers;
 
 namespace TikTool_CSharp.Forms
 {
@@ -11,6 +13,7 @@ namespace TikTool_CSharp.Forms
         private ZefoyService? _zefoyService;
         private readonly Progress<string> _progress;
         private CancellationTokenSource? _cts;
+        private AppConfig _config = new AppConfig();
 
         public Form1()
         {
@@ -18,15 +21,29 @@ namespace TikTool_CSharp.Forms
             _progress = new Progress<string>(UpdateLog);
 
             // Đăng ký sự kiện
-            this.Load += (s, e) =>
-            {
+            this.Load += (s, e) => {
                 UpdateLog(">>> HỆ THỐNG ĐÃ SẴN SÀNG. Nhấn 'Bắt đầu' để chạy.");
-                if (cmbService.Items.Count > 0) cmbService.SelectedIndex = 0;
+
+                // Tải cấu hình cũ
+                _config = ConfigHelper.LoadConfig();
+                txtUrl.Text = _config.LastUrl;
+                if (!string.IsNullOrEmpty(_config.LastService))
+                {
+                    cmbService.SelectedItem = _config.LastService;
+                }
+
+                if (cmbService.SelectedIndex == -1 && cmbService.Items.Count > 0) 
+                    cmbService.SelectedIndex = 0;
             };
 
-            btnStart.Click += async (s, e) =>
-            {
+            btnStart.Click += async (s, e) => {
                 UpdateLog("Đang kích hoạt nút Bắt đầu...");
+
+                // Lưu lại cấu hình mới ngay khi bấm bắt đầu
+                _config.LastUrl = txtUrl.Text;
+                _config.LastService = cmbService.SelectedItem?.ToString() ?? "Views";
+                ConfigHelper.SaveConfig(_config);
+
                 await StartAutomationAsync();
             };
 
@@ -34,12 +51,17 @@ namespace TikTool_CSharp.Forms
             btnStop.Click += (s, e) => StopAutomation();
 
             btnSubmitCaptcha.Click += async (s, e) => await SubmitCaptchaAsync();
-            this.FormClosing += (s, e) =>
-            {
+            this.FormClosing += (s, e) => {
+                // Lưu cấu hình trước khi thoát
+                _config.LastUrl = txtUrl.Text;
+                _config.LastService = cmbService.SelectedItem?.ToString() ?? "Views";
+                ConfigHelper.SaveConfig(_config);
+
                 _cts?.Cancel();
                 _zefoyService?.Dispose();
             };
         }
+
 
         private void StopAutomation()
         {
